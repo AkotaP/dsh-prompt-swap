@@ -1,0 +1,65 @@
+{
+  "name": "dsh-prompt-swap",
+  "version": "0.1.0",
+  "description": "DSH web plugin: 在系统提示词正文发出前按包替换段落，支持按 agent 预设绑定、分块指纹漂移回退与覆盖率提示",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "skill",
+    "locale",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "package.json"
+  ],
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.2.3-alpha.4"
+  },
+  "scripts": {
+    "test": "node --test --test-isolation=none test/*.test.mjs"
+  },
+  "license": "MIT",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "system-prompt",
+    "prompt"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ],
+      "external": []
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AkotaP/dsh-prompt-swap.git"
+  },
+  "homepage": "https://github.com/AkotaP/dsh-prompt-swap#readme",
+  "bugs": {
+    "url": "https://github.com/AkotaP/dsh-prompt-swap/issues"
+  }
+}

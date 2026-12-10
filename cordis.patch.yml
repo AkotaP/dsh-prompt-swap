@@ -1,0 +1,5 @@
+- insert:
+    - id: prompt-swap
+      name: dsh-prompt-swap
+      config:
+        coverageThreshold: 0.6

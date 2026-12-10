@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Prompt swap",
+    "description": "Replace system prompt sections per pack before they reach the model, bind packs to agent presets, and fall back on source drift."
+  }
+}
