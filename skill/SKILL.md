@@ -38,7 +38,9 @@ description: 维护 DSH 系统提示词替换包：查看段落与块指纹、�
 
 - `id` 必须等于文件名（不含 `.json`），只允许 `[A-Za-z0-9._-]`，长度 1–64；`presets` 是本包生效的预设，`["*"]` 表示全部，空数组表示不生效；旧 `label` 忽略。
 - `kind` 只用于展示：`localize` / `compact` / `restyle` / `augment` / `fallback`。
-- `entries` 的键是宿主段落名（如 `tools:sdk`、`tool:read`）；包内不存原文，原文每轮从组装结果读取。
+- `entries` 的键是宿主段落名（如 `tools:sdk`、`tool:read`）；包内不存原文，原文每轮从组装结果读取。状态按会话记录：`sessions.<会话 id>` 是各会话自己的最近一轮，`modes.<预设>.lastRun` 只是预设维度的最后一条；排查「标签突然变黄又消失」时先看 `sessions.<会话>`。
+
+同一段落有多种固定原文时（如 `plan:status` 开/关文案），给块加 `variants: [{ sourceHash, text }]`；面板里可以展开变体区直接增删改，不必手写 JSON。
 
 ## 块键与指纹
 
@@ -47,7 +49,7 @@ description: 维护 DSH 系统提示词替换包：查看段落与块指纹、�
 - `whole`：没有内部结构的段落，整段一块。
 - `intro`：段落里第一个 JSDoc 之前的散段落。
 - `tool:<工具名>/desc`：工具说明。
-- `tool:<工具名>/param:<参数名>`：工具参数的说明。
+- `tool:<工具名>/param:<参数名>`、`tool:<工具名>/output:<字段名>`：工具参数与输出字段的说明。
 - `raw:<序号>`：无法归类的注释块。
 
 `sourceHash` 直接复制 `hash`。原文变了指纹就不再匹配，该块自动回退原文。

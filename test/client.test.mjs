@@ -4,12 +4,13 @@ import test from 'node:test'
 test('客户端 bundle 注册 View、状态点与菜单项，并注入样式', async () => {
   let loaded
   let styles = 0
+  let styleNode = null
   globalThis.window = { __ModuleLoader__: { load: (config) => { loaded = config } } }
   globalThis.document = {
     documentElement: { dataset: {} },
     body: {},
     querySelectorAll: () => ({ forEach: () => {} }),
-    createElement: () => ({ dataset: {}, remove () {}, textContent: '' }),
+    createElement: () => { const node = { dataset: {}, remove () {}, textContent: '' }; styleNode = node; return node },
     head: { appendChild: () => { styles += 1 } },
     addEventListener: () => {},
     removeEventListener: () => {},
@@ -54,7 +55,10 @@ test('客户端 bundle 注册 View、状态点与菜单项，并注入样式', a
   assert.equal(slots[2].options.key, 'dsh-prompt-swap')
   assert.ok(dictionaries['prompt-swap'].zh['view.title'])
   assert.ok(dictionaries['prompt-swap'].en['view.title'])
+  assert.ok(dictionaries['prompt-swap'].zh['ui.variants'], '中文要有变体文案')
+  assert.ok(dictionaries['prompt-swap'].en['ui.variants'], '英文要有变体文案')
   assert.equal(styles, 1)
+  assert.ok(styleNode !== null && styleNode.textContent.includes('.pswp-variant'), '变体样式应当注入')
 })
 
 /** 把一层组件调用展开成元素树，用来抓组件里的运行期错误。 */

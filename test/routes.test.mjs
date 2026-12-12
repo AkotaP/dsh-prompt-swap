@@ -4,7 +4,7 @@ import { Readable } from 'node:stream'
 import { join } from 'node:path'
 import test from 'node:test'
 import { describeBlocks } from '../lib/swap.js'
-import { registerRoutes } from '../lib/routes.js'
+import { comparisonMarkdown, mergeBlocks, registerRoutes } from '../lib/routes.js'
 import { createStatus } from '../lib/status.js'
 import { createStore } from '../lib/storage.js'
 
@@ -240,6 +240,92 @@ test('导出 Markdown 时带上块键与命中状态', async () => {
   assert.equal(res.status, 200)
   assert.ok(res.body.includes('tool:read/desc'))
   assert.ok(res.body.includes('未命中'))
+  assert.ok(res.body.includes('包内主译文'))
+  dispose()
+  rmSync(dir, { recursive: true, force: true })
+})
+test('块详情按变体指纹判定命中', async () => {
+  const dir = tempDir('variant-hit')
+  const source = "interface ToolArgsMap {\n  /** Read a file. */\n  read: {}\n}"
+  const hash = describeBlocks(source, 'jsdoc').find(item => item.key === 'tool:read/desc').hash
+  const sections = new Map([['tools:sdk', source]])
+  const { route, store, dispose } = harness(dir, new Map([['ptc', sections]]))
+  store.savePack('zh-ptc', {
+    schemaVersion: 1,
+    id: 'zh-ptc',
+    presets: ['ptc'],
+    entries: {
+      'tools:sdk': {
+        strategy: 'replace',
+        blockRule: 'jsdoc',
+        blocks: [{
+          key: 'tool:read/desc',
+          sourceHash: '0000000000000000',
+          text: '旧状态译文。',
+          variants: [{ sourceHash: hash, text: '变体译文。' }],
+        }],
+      },
+    },
+  })
+  store.setActive('zh-ptc')
+  const res = response()
+  await route.handler(request('/dsh-prompt-swap/section?mode=ptc&name=tools:sdk'), res)
+  const value = JSON.parse(res.body).value
+  const block = value.blocks.find(item => item.key === 'tool:read/desc')
+  assert.equal(block.hit, true, '变体指纹对上当前原文就算命中')
+  assert.equal(block.matchedBy, 'variant')
+  assert.equal(block.text, '变体译文。')
+  assert.deepEqual(block.variants.map(item => item.sourceHash), [hash])
+  dispose()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('mergeBlocks：变体与主指纹都不符时仍算未命中', () => {
+  const source = "interface ToolArgsMap {\n  /** Read a file. */\n  read: {}\n}"
+  const merged = mergeBlocks({
+    strategy: 'replace',
+    blockRule: 'jsdoc',
+    blocks: [{ key: 'tool:read/desc', sourceHash: 'ffffffffffffffff', text: '旧译文。', variants: [{ sourceHash: 'eeeeeeeeeeeeeeee', text: '另一个状态。' }] }],
+  }, source, 'jsdoc')
+  const block = merged.find(item => item.key === 'tool:read/desc')
+  assert.equal(block.hit, false)
+  assert.equal(block.matchedBy, '')
+  assert.equal(block.text, '旧译文。')
+  assert.equal(block.variants.length, 1)
+})
+
+test('对照 Markdown 标注变体命中', () => {
+  const source = "interface ToolArgsMap {\n  /** Read a file. */\n  read: {}\n}"
+  const hash = describeBlocks(source, 'jsdoc').find(item => item.key === 'tool:read/desc').hash
+  const pack = {
+    id: 'zh-ptc',
+    entries: {
+      'tools:sdk': {
+        strategy: 'replace',
+        blockRule: 'jsdoc',
+        blocks: [{ key: 'tool:read/desc', sourceHash: 'ffffffffffffffff', text: '旧译文。', variants: [{ sourceHash: hash, text: '变体译文。' }] }],
+      },
+    },
+  }
+  const markdown = comparisonMarkdown(pack, 'ptc', new Map([['tools:sdk', source]]))
+  assert.ok(markdown.includes('命中（变体）'), markdown)
+  assert.ok(markdown.includes('实际生效：变体译文。'), markdown)
+  assert.ok(markdown.includes('变体：\u0060' + hash + '\u0060'))
+})
+test('status 带会话时只看该会话自己的记录', async () => {
+  const dir = tempDir('status-session-route')
+  const { route, status, dispose } = harness(dir)
+  status.recordRun('ptc', 'ptc', { hit: 1, missed: 0, absent: 0, hitChars: 10, declaredChars: 10 }, 's1')
+  const mine = response()
+  await route.handler(request('/dsh-prompt-swap/status?session=s1'), mine)
+  const value = JSON.parse(mine.body).value
+  assert.equal(value.state, 'ok')
+  assert.equal(value.sessionId, 's1')
+
+  const other = response()
+  await route.handler(request('/dsh-prompt-swap/status?session=s2'), other)
+  const stale = JSON.parse(other.body).value
+  assert.equal(stale.state, 'none', '别的会话拿不到 s1 的 ok')
   dispose()
   rmSync(dir, { recursive: true, force: true })
 })

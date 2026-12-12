@@ -18,6 +18,33 @@ test('tools:sdk 按 JSDoc 切成 intro + 工具说明 + 参数说明', () => {
   assert.equal(blocks[1].indent, '  ')
 })
 
+test('输出字段的注释使用稳定的 output 块键', () => {
+  const text = [
+    'interface ToolArgsMap {',
+    '  /** 执行命令。 */',
+    '  bash: {',
+    '    /** 命令。 */',
+    '    command: string;',
+    '  };',
+    '}',
+    '',
+    'interface ToolOutputMap {',
+    '  /** 执行结果。 */',
+    '  bash: {',
+    '    /** 退出码。 */',
+    '    exitCode: number;',
+    '  };',
+    '}',
+  ].join('\n')
+  assert.deepEqual(splitBlocks(text).map(block => block.key), [
+    'intro',
+    'tool:bash/desc',
+    'tool:bash/param:command',
+    'tool:bash/output',
+    'tool:bash/output:exitCode',
+  ])
+})
+
 test('没有 JSDoc 的段落退化为整段一块', () => {
   const blocks = splitBlocks('Current working directory: "E:/x".')
   assert.equal(blocks.length, 1)

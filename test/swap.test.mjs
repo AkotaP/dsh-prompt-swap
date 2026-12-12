@@ -63,6 +63,34 @@ test('缺席块不影响覆盖率与状态', () => {
   assert.equal(result.hitChars, result.declaredChars)
 })
 
+test('同一段落的不同原文变体各自带译文', () => {
+  const block = byKey.get('tool:read/desc')
+  const entry = {
+    strategy: 'replace',
+    blocks: [{
+      key: 'tool:read/desc',
+      sourceHash: '0000000000000000',
+      text: '主译文。',
+      variants: [{ sourceHash: blockHash(block), text: '变体译文。' }],
+    }],
+  }
+  const result = swapSection(SDK, entry)
+  assert.equal(result.hit, 1)
+  assert.equal(result.missed, 0)
+  assert.ok(result.text.includes('/** 变体译文。 */'))
+})
+
+test('段落为空时所有块视为不适用，不计未命中', () => {
+  const entry = { strategy: 'replace', blocks: [
+    { key: 'whole', sourceHash: 'whatever', text: '开启计划模式后的中文说明。' },
+  ] }
+  const result = swapSection('', entry)
+  assert.equal(result.changed, false)
+  assert.equal(result.hit, 0)
+  assert.equal(result.missed, 0)
+  assert.equal(result.absent, 1)
+})
+
 test('全部块都为空时不算未命中，覆盖率视为完整', () => {
   const entry = {
     strategy: 'replace',

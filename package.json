@@ -1,6 +1,6 @@
 {
   "name": "dsh-prompt-swap",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DSH web plugin: 在系统提示词正文发出前按包替换段落，支持按 agent 预设绑定、分块指纹漂移回退与覆盖率提示",
   "type": "module",
   "main": "lib/index.js",

@@ -77,3 +77,49 @@ test('结构不合法的包被拒绝，且不影响其它包', () => {
     store.savePack('bad', { entries: 1 })
   })
 })
+test('保存包时保留变体并丢掉空变体', () => {
+  const normalized = normalizePack('zh-ptc', {
+    entries: {
+      'tools:sdk': {
+        strategy: 'replace',
+        blocks: [{
+          key: 'tool:read/desc',
+          sourceHash: 'aaaa',
+          text: '主译文。',
+          variants: [
+            { sourceHash: 'bbbb', text: '变体译文。' },
+            { sourceHash: '', text: '没有指纹，丢弃' },
+            { sourceHash: 'cccc', text: '' },
+          ],
+        }],
+      },
+    },
+  })
+  assert.equal(normalized.error, undefined)
+  const block = normalized.pack.entries['tools:sdk'].blocks[0]
+  assert.deepEqual(block.variants, [{ sourceHash: 'bbbb', text: '变体译文。' }])
+  assert.equal(block.sourceHash, 'aaaa', '主指纹不受变体影响')
+})
+
+test('起效包保存后能从磁盘读回变体', () => {
+  const dir = tempDir('variants')
+  const store = createStore(dir)
+  store.refresh()
+  store.savePack('zh-variant', {
+    schemaVersion: 1,
+    id: 'zh-variant',
+    presets: ['ptc'],
+    entries: {
+      'plan:status': {
+        strategy: 'replace',
+        blockRule: 'whole',
+        blocks: [{ key: 'whole', sourceHash: 'on', text: '计划模式已开启。', variants: [{ sourceHash: 'off', text: '计划模式已关闭。' }] }],
+      },
+    },
+  })
+  const reloaded = createStore(dir)
+  reloaded.refresh()
+  const block = reloaded.pack('zh-variant').entries['plan:status'].blocks[0]
+  assert.deepEqual(block.variants, [{ sourceHash: 'off', text: '计划模式已关闭。' }])
+  rmSync(dir, { recursive: true, force: true })
+})

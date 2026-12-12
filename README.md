@@ -72,6 +72,7 @@ New-Item -ItemType Junction -Path "$env:DSH_PROFILE_DIR\node_modules\dsh-prompt-
 - `kind` 仅用于筛选与展示：`localize` / `compact` / `restyle` / `augment` / `fallback`，不参与匹配。
 - `entries` 的键是宿主段落名（`tools:sdk`、`tool:read` 等），同一段落只允许一个条目。
 - 包内不存原文：替换文本只与块指纹绑定，原文每轮从组装结果读取。
+- 一个块可以带 `variants` 数组，为同一位置的另一种固定原文提供译文，例如 `plan:status` 的开启/关闭两种文案；匹配任一指纹即可命中。
 
 ## 起效与生效范围
 
@@ -88,6 +89,7 @@ New-Item -ItemType Junction -Path "$env:DSH_PROFILE_DIR\node_modules\dsh-prompt-
 | 无内部结构的小段落 | `whole` |
 | 段首散段落 | `intro` |
 | JSDoc 注释 | `tool:<工具名>/desc`、`tool:<工具名>/param:<参数名>` |
+| 工具输出字段的注释 | `tool:<工具名>/output`、`tool:<工具名>/output:<字段名>` |
 | 无法归类的注释块 | `raw:<序号>` |
 
 块指纹 = 块正文（去掉注释符号与行首缩进、首尾空白）的 sha256 前 16 位。因此缩进或注释排版变化不会让指纹失效，只有文字本身变了才算漂移。
@@ -107,6 +109,7 @@ New-Item -ItemType Junction -Path "$env:DSH_PROFILE_DIR\node_modules\dsh-prompt-
 - 指纹一致：使用译文。
 - 指纹不一致：保留原文，计入未命中（`drift`）。
 - 块在原文中不存在（例如该会话没开对应能力）：跳过并单独计为「不适用」（`absent`），不算未命中、不拉低覆盖率。
+- 段落本身为空（例如 plan 模式未开启、MCP 没有资源服务器）：该段所有块都视为「不适用」，包里可以预先存着功能开启时的译文。
 - 译文为空：视为「这一块还没配置」，不替换、也不计入未命中，因此不会把状态染红或拉低覆盖率。
 - 译文超过原文三倍（`too-long`，原文短于 16 字符时按 16 字符计）：保留原文并计入未命中。
 - 替换后段落里新增了 `{{`：整段回退原文，避免打断宿主的变量插值。
@@ -134,7 +137,7 @@ New-Item -ItemType Junction -Path "$env:DSH_PROFILE_DIR\node_modules\dsh-prompt-
 
 | 方法 | 路径 | 作用 |
 | --- | --- | --- |
-| GET | `/dsh-prompt-swap/status?session=<id>` | 当前会话/预设的状态与覆盖率 |
+| GET | `/dsh-prompt-swap/status?session=<id>` | 该会话自己最近一轮的状态与覆盖率（不带 `session` 时按 `mode` 取预设维度） |
 | GET | `/dsh-prompt-swap/packs` | 包列表与当前起效包 |
 | GET | `/dsh-prompt-swap/presets?session=<id>` | 全部 agent 预设（含默认标记）、当前起效包与当前会话预设 |
 | GET | `/dsh-prompt-swap/pack?id=<包>` | 单个包 |
@@ -149,6 +152,8 @@ New-Item -ItemType Junction -Path "$env:DSH_PROFILE_DIR\node_modules\dsh-prompt-
 | GET | `/dsh-prompt-swap/health` | 探活 |
 
 对照导出与面板都依赖「最近一轮真实组装」的原文：某个预设还没发过请求时，导出只显示包内块，原文与命中状态留空。
+
+状态按会话记录：`status.json` 里 `modes.<预设>.lastRun` 是该预设的最后一条（供导出与无会话场景），`sessions.<会话 id>` 才是各会话自己的结果。会话头部状态点与 View 标签只看后者——否则另一个会话的一轮漂移会把当前会话的标签染黄一下再消失。
 
 ## 界面
 
@@ -167,7 +172,8 @@ New-Item -ItemType Junction -Path "$env:DSH_PROFILE_DIR\node_modules\dsh-prompt-
 - 预设以胶囊列出，勾选表示「这个替换包在这些预设下生效」，点右上角「保存」写入包内 `presets`（启用状态是单独的、即时的）；点预设 id 切换预览。
 - 在左侧替换包列表的行内可直接改名（id 等于文件名，会同步改写起效指针）。
 - 包行徽章：「本会话」表示当前会话的预设正用这个包，「起效中」表示它是当前起效的包。同一时间只有一个包起效。
-- 块列表逐块编辑，命中状态实时显示，可一键「取当前指纹」；原文区显示完整正文（可滚动），不是 40 字预览。
+- 块列表逐块编辑，命中状态实时显示：主指纹对不上时可「取当前指纹」，或把译文另存为变体；靠变体命中的块额外显示「变体命中」。原文区显示完整正文（可滚动），不是 40 字预览。
+- 每个块都能展开「变体」区：列出该块的变体指纹与译文，可编辑、删除、把某条变体「设为主译文」（与主译文互换），主指纹已过期时还能把当前译文「存为变体」。同一个块因此在两种固定原文（如 plan 开启/关闭）下都能命中。
 - 头部动作按「保存 → 删除替换包 → 导入 → 导出对照 → 导出 JSON」排列；导出对照会下载一份逐块列出原文与译文的 Markdown，导出 JSON 直接下载替换包文件。
 - 未保存有提示；切换包或删除前会确认。
 
