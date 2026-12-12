@@ -56,6 +56,7 @@ test('客户端 bundle 注册 View、状态点与菜单项，并注入样式', a
   assert.ok(dictionaries['prompt-swap'].zh['view.title'])
   assert.ok(dictionaries['prompt-swap'].en['view.title'])
   assert.ok(dictionaries['prompt-swap'].zh['ui.variants'], '中文要有变体文案')
+  assert.ok(dictionaries['prompt-swap'].zh['ui.chooseFile'], '导入要有文件选择文案')
   assert.ok(dictionaries['prompt-swap'].en['ui.variants'], '英文要有变体文案')
   assert.equal(styles, 1)
   assert.ok(styleNode !== null && styleNode.textContent.includes('.pswp-variant'), '变体样式应当注入')
