@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { blockHash } from '../lib/chunk.js'
 import { splitBlocks } from '../lib/chunk.js'
-import { apply } from '../lib/index.js'
+import { apply, PREVIEW } from '../lib/index.js'
 
 const SDK = "## Writing code for run_code\n\n`run_code` takes two required arguments: `code` and `description`.\n\nProgram-only SDK bindings:\n\n```ts\ntype JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }\n\ndeclare class Image { private constructor(); readonly attachmentId: string; }\ndeclare function inspect(...values: unknown[]): void;\n\ninterface ToolArgsMap {\n  /** Read a file from disk. */\n  read: {\n    /** Absolute path to read. */\n    file_path: string;\n    /** Line offset to start from. */\n    offset?: number;\n  };\n  /** Run a shell command. */\n  bash: {\n    /** The command to execute. */\n    command: string;\n  };\n}\n\ninterface ToolOutputMap {\n  read: { content: string };\n}\n\ntype ToolName = keyof ToolOutputMap\n```"
 
 /** 造一个够用的 cordis 上下文桩。 */
-function stubContext () {
+function stubContext (services = {}) {
   const listeners = []
   const effects = []
   const registered = []
@@ -26,8 +26,8 @@ function stubContext () {
       effects.push(dispose)
       return dispose
     },
-    get () {
-      return undefined
+    get (name) {
+      return services[name]
     },
     inject (deps, callback) {
       callback(this)
@@ -81,22 +81,34 @@ test('按绑定包改写段落，未绑定的预设保持原文', async () => {
   const status = JSON.parse(readFileSync(join(dir, 'status.json'), 'utf8'))
   assert.equal(status.modes.ptc.lastRun.packId, 'zh-ptc')
   assert.equal(status.modes.ptc.lastRun.hit, 1)
-  assert.ok(status.modes.ptc.sections['tools:sdk'].blocks.some(block => block.key === 'tool:read/desc'))
+  assert.equal(status.modes.ptc.sections, undefined, '段落原文不再写进状态文件')
   rmSync(dir, { recursive: true, force: true })
 })
 
-test('组装后把原文写入缓存，供重启后的面板使用', async () => {
-  const dir = tempDir('cache')
+test('组装后不再把原文写到磁盘', async () => {
+  const dir = tempDir('nocache')
+  mkdirSync(join(dir, 'cache'), { recursive: true })
+  writeFileSync(join(dir, 'cache', 'stale.json'), '{"sections":{}}')
   const ctx = stubContext()
   apply(ctx, { dataDir: dir, statusDebounceMs: 1 })
   const assemble = ctx.listeners.find(item => item.event === 'system-prompt/assemble').handler
   await assemble({ sections: [{ name: 'tools:sdk', order: 5000, text: SDK }] }, { session: { id: 's1', header: { agentPreset: 'ptc' } } }, async () => ({ sections: [{ name: 'tools:sdk', order: 5000, text: SDK }] }))
-  const cacheDir = join(dir, 'cache')
-  const files = readdirSync(cacheDir).filter(name => name.endsWith('.json'))
-  assert.equal(files.length, 1)
-  const payload = JSON.parse(readFileSync(join(cacheDir, files[0]), 'utf8'))
-  assert.equal(payload.mode, 'ptc')
-  assert.equal(payload.sections['tools:sdk'], SDK)
+  assert.equal(readdirSync(dir).includes('cache'), false, '旧的原文缓存目录会被清掉')
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('预览组装保持原文且不计入统计', async () => {
+  const dir = tempDir('preview')
+  writeFileSync(join(dir, 'packs', 'zh-ptc.json'), JSON.stringify(packFor('tool:read/desc', '从磁盘读取文件。')))
+  writeFileSync(join(dir, 'bindings.json'), JSON.stringify({ active: 'zh-ptc' }))
+  const ctx = stubContext()
+  apply(ctx, { dataDir: dir, statusDebounceMs: 1 })
+  const assemble = ctx.listeners.find(item => item.event === 'system-prompt/assemble').handler
+  const sections = () => [{ name: 'tools:sdk', order: 5000, text: SDK }]
+  const out = await assemble({ sections: sections() }, { session: { id: 's1', header: { agentPreset: 'ptc' } }, [PREVIEW]: true }, async () => ({ sections: sections() }))
+  assert.equal(out.sections[0].text, SDK, '预览不替换正文')
+  await wait(40)
+  assert.equal(existsSync(join(dir, 'status.json')), false, '预览连统计文件都不写')
   rmSync(dir, { recursive: true, force: true })
 })
 

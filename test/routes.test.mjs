@@ -15,7 +15,31 @@ function tempDir (name) {
 }
 
 /** 造一个能捕获路由注册的 webServer。 */
-function harness (dir, lastSections = new Map(), registry, prompt, readSources) {
+/** 模拟一次预览组装：优先用测试给的 systemPrompt 桩，否则从 lastSections / sessionSources 拼。 */
+function fakePreview (lastSections, sessionSources, prompt) {
+  return async (sessionId, mode) => {
+    if (prompt !== undefined && typeof prompt.assemble === 'function') {
+      const assembly = await prompt.assemble({ scope: {} })
+      return {
+        scope: 'preset',
+        sections: (assembly.sections ?? []).map(section => ({
+          name: section.name,
+          order: section.order,
+          retire: section.retire === true,
+          text: typeof section.text === 'string' ? section.text : '',
+        })),
+      }
+    }
+    const own = typeof sessionId === 'string' && sessionId.length > 0 ? sessionSources.get(sessionId)?.get(mode) : undefined
+    const map = own ?? lastSections.get(mode) ?? new Map()
+    return {
+      scope: own !== undefined ? 'agent' : 'preset',
+      sections: [...map].map(([name, text], index) => ({ name, order: index, retire: false, text })),
+    }
+  }
+}
+
+function harness (dir, lastSections = new Map(), registry, prompt, readSources, sessionSources = new Map(), previewOf) {
   let route
   const ctx = {
     get: (name) => {
@@ -29,7 +53,7 @@ function harness (dir, lastSections = new Map(), registry, prompt, readSources) 
   store.refresh()
   const status = createStatus(dir, { debounceMs: 1, threshold: 0.6 })
   const sessions = new Map([['s1', 'ptc']])
-  const dispose = registerRoutes(ctx, { store, status, sessions, warn: () => {}, lastSections, readSources, describeBlocks })
+  const dispose = registerRoutes(ctx, { store, status, sessions, warn: () => {}, previewOf: previewOf ?? fakePreview(lastSections, sessionSources, prompt), lastSections, sessionSources, readSources, describeBlocks })
   return { route, dispose, store, status }
 }
 
@@ -175,19 +199,14 @@ test('section 返回段落块，包内没有条目时用原文块', async () => 
   rmSync(dir, { recursive: true, force: true })
 })
 
-test('section 在没有实时原文时回退到缓存', async () => {
-  const dir = tempDir('section-cache')
-  const source = 'interface ToolArgsMap {\n  /** Read a file from disk. */\n  read: {}\n}'
-  const readSources = (mode) => mode === 'ptc' ? new Map([['tools:sdk', source]]) : undefined
-  const { route, store, dispose } = harness(dir, new Map(), undefined, undefined, readSources)
+test('预览里没有这个段落时返回 404', async () => {
+  const dir = tempDir('section-missing')
+  const sections = new Map([['ptc', new Map([['tools:sdk', 'interface ToolArgsMap {\n  /** Read a file. */\n  read: {}\n}']])]])
+  const { route, store, dispose } = harness(dir, sections)
   store.savePack('zh-ptc', { ...PACK, entries: {} })
   const res = response()
-  await route.handler(request('/dsh-prompt-swap/section?mode=ptc&name=tools%3Asdk'), res)
-  assert.equal(res.status, 200)
-  const value = JSON.parse(res.body).value
-  assert.equal(value.sourceAvailable, true)
-  assert.ok(value.blocks.length >= 2)
-  assert.ok(value.blocks[0].content.length > 0)
+  await route.handler(request('/dsh-prompt-swap/section?mode=ptc&name=unknown%3Asection'), res)
+  assert.equal(res.status, 404)
   dispose()
   rmSync(dir, { recursive: true, force: true })
 })
@@ -326,6 +345,32 @@ test('status 带会话时只看该会话自己的记录', async () => {
   await route.handler(request('/dsh-prompt-swap/status?session=s2'), other)
   const stale = JSON.parse(other.body).value
   assert.equal(stale.state, 'none', '别的会话拿不到 s1 的 ok')
+  dispose()
+  rmSync(dir, { recursive: true, force: true })
+})
+test('原文按会话隔离：别的会话的组装不覆盖本会话', async () => {
+  const dir = tempDir('sources-session')
+  const mine = new Map([['tools:sdk', 'interface ToolArgsMap {\n  /** 我的原文。 */\n  read: {}\n}']])
+  const theirs = new Map([['tools:sdk', 'interface ToolArgsMap {\n  /** 别人的原文。 */\n  read: {}\n}']])
+  const sessionSources = new Map([
+    ['s1', new Map([['ptc', mine]])],
+    ['s2', new Map([['ptc', theirs]])],
+  ])
+  const { route, dispose } = harness(dir, new Map([['ptc', theirs]]), undefined, undefined, undefined, sessionSources)
+
+  const own = response()
+  await route.handler(request('/dsh-prompt-swap/section?mode=ptc&name=tools:sdk&session=s1'), own)
+  const ownBlock = JSON.parse(own.body).value.blocks.find(item => item.key === 'tool:read/desc')
+  assert.ok(ownBlock.content.includes('我的原文'), '会话 s1 拿到自己的原文')
+
+  const other = response()
+  await route.handler(request('/dsh-prompt-swap/section?mode=ptc&name=tools:sdk&session=s2'), other)
+  const otherBlock = JSON.parse(other.body).value.blocks.find(item => item.key === 'tool:read/desc')
+  assert.ok(otherBlock.content.includes('别人的原文'))
+
+  const anonymous = response()
+  await route.handler(request('/dsh-prompt-swap/section?mode=ptc&name=tools:sdk'), anonymous)
+  assert.ok(JSON.parse(anonymous.body).value.blocks.some(item => item.content.includes('别人的原文')), '不带会话时退回预设维度')
   dispose()
   rmSync(dir, { recursive: true, force: true })
 })

@@ -13,7 +13,7 @@ description: 维护 DSH 系统提示词替换包：查看段落与块指纹、�
 
 - `packs/<id>.json`：替换包，一个文件就是一份完整预设。
 - `bindings.json`：当前起效的包，`{ "active": "zh-ptc" }`；`null` 表示停用。
-- `status.json`：段落清单、块指纹与最近一轮命中结果。插件写，外部只读。
+- `status.json`：每会话最近一轮的命中统计。插件写，外部只读。原文不落盘，面板与导出每次都实时组装一次。
 
 改完文件下一轮请求即生效，不需要重载；写入用临时文件加原子改名。
 
@@ -69,14 +69,14 @@ description: 维护 DSH 系统提示词替换包：查看段落与块指纹、�
 ## 面板与接口
 
 - `GET /dsh-prompt-swap/status?session=<id>`：`{ mode, packId, state, coverage, hit, missed }`，`state` 为 `none|ok|warn|error`。
-- `GET /dsh-prompt-swap/export?id=<包>&mode=<预设>`：Markdown 对照（块键、指纹、命中、原文、现有译文）。
-- `GET /dsh-prompt-swap/packs`、`/presets?session=`、`/section?mode=&name=`：包列表、全部 agent 预设、单段块详情。
-- `PUT /dsh-prompt-swap/pack?id=<包>`：导入；`DELETE` 同路径：删除；`POST /rename` `{ from, to }`：改名；`POST /active` `{ packId }`：切换起效包；`POST /probe` `{ mode }`：主动探测段落名。
+- `GET /dsh-prompt-swap/export?id=<包>&mode=<预设>&session=<会话>`：Markdown 对照（块键、指纹、命中、原文、现有译文），原文来自实时组装。
+- `GET /dsh-prompt-swap/packs`、`/presets?session=`、`/sections?session=&mode=`、`/section?session=&mode=&name=`：包列表、全部 agent 预设、段落清单、单段块详情。
+- `PUT /dsh-prompt-swap/pack?id=<包>`：导入；`DELETE` 同路径：删除；`POST /rename` `{ from, to }`：改名；`POST /active` `{ packId }`：切换起效包；`POST /probe` `{ mode }`：实时组装一次并返回段落数。
 
 导入导出的单位就是那个 JSON 文件，复制到另一台机器即可用。
 
 ## 常见异常
 
-- 段落出现在 `status.json` 却没有需要的块：先发一轮使用该预设的请求。
+- 段落的块清单不对：面板是按当前会话实时组装的，带 `session` 时会用该会话的 agent；看不到某个段落说明这一轮组装里确实没有它。
 - 面板黄色或红色：覆盖率低，多半是宿主升级后原文变了，按新 `hash` 重建块。
 - 包结构不合法或旧格式 `bindings.json`（预设 → 包）：前者整包不加载、后者被忽略，正文保持原文，不影响请求，重新选一次起效包即可。

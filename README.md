@@ -40,8 +40,9 @@ New-Item -ItemType Junction -Path "$env:DSH_PROFILE_DIR\node_modules\dsh-prompt-
 | --- | --- |
 | `packs/<id>.json` | 替换包，一个文件就是一份完整预设 |
 | `bindings.json` | 当前起效的替换包，`{"active":"zh-ptc"}`；`null` 表示停用 |
-| `status.json` | 段落清单、块指纹与最近一轮命中结果（插件写，外部只读） |
-| `cache/` | 每个预设最近一轮的完整原文，供面板与导出在重启后仍能查看全文 |
+| `status.json` | 每会话最近一轮的命中统计（插件写，外部只读） |
+
+原文不落盘：面板、段落详情与对照导出每次都按当前会话实时组装一次（带预览标记，不替换、不记账），结果只在内存里缓存 1.5 秒。旧版本留下的 `cache/` 目录会在插件加载时清掉。
 
 文件改动下一轮请求即生效。写入一律「临时文件 + 原子改名」。
 
@@ -145,15 +146,15 @@ New-Item -ItemType Junction -Path "$env:DSH_PROFILE_DIR\node_modules\dsh-prompt-
 | POST | `/dsh-prompt-swap/rename` | `{ from, to }` 改名：写新文件、改起效指针、删除旧文件 |
 | DELETE | `/dsh-prompt-swap/pack?id=<包>` | 删除；若它正起效则同时停用 |
 | POST | `/dsh-prompt-swap/active` | `{ packId }` 切换当前起效的包；`null` 停用 |
-| POST | `/dsh-prompt-swap/probe` | `{ mode }` 主动调宿主组装一次，补记静态段落名（动态段落仍需真实请求） |
-| GET | `/dsh-prompt-swap/sections?mode=<预设>` | 该预设见过的段落 |
-| GET | `/dsh-prompt-swap/section?mode=&name=` | 单段的块清单（含原文前 40 字符、指纹、现有译文） |
-| GET | `/dsh-prompt-swap/export?id=&mode=` | Markdown 对照导出；`format=json` 导出包 |
+| POST | `/dsh-prompt-swap/probe` | `{ mode }` 实时组装一次并返回段落数，用于「探测」按钮 |
+| GET | `/dsh-prompt-swap/sections?session=&mode=` | 实时组装得到的段落清单（带会话时按该会话的 agent 组装） |
+| GET | `/dsh-prompt-swap/section?session=&mode=&name=` | 单段的块清单与命中状态 |
+| GET | `/dsh-prompt-swap/export?id=&mode=&session=` | Markdown 对照导出；`format=json` 导出包 |
 | GET | `/dsh-prompt-swap/health` | 探活 |
 
-对照导出与面板都依赖「最近一轮真实组装」的原文：某个预设还没发过请求时，导出只显示包内块，原文与命中状态留空。
+段落原文来自实时组装而不是磁盘：带 `session` 时用该会话的 agent 组装，拿不到 agent（会话未激活）时退回预设 scope，响应里的 `scope` 字段会说明用的是哪一种。预览组装带 `PREVIEW` 标记，宿主侧不替换正文、不写统计。
 
-状态按会话记录：`status.json` 里 `modes.<预设>.lastRun` 是该预设的最后一条（供导出与无会话场景），`sessions.<会话 id>` 才是各会话自己的结果。会话头部状态点与 View 标签只看后者——否则另一个会话的一轮漂移会把当前会话的标签染黄一下再消失。
+命中统计仍然按「轮」记录：`status.json` 的 `sessions.<会话 id>` 是各会话自己的最近一轮，`modes.<预设>.lastRun` 只是预设维度的最后一条。会话头部状态点与 View 标签只看前者——否则另一个会话的一轮漂移会把当前会话的标签染黄一下再消失。
 
 ## 界面
 
