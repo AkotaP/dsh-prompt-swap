@@ -51,7 +51,7 @@ function harness (dir, lastSections = new Map(), registry, prompt, readSources, 
   }
   const store = createStore(dir)
   store.refresh()
-  const status = createStatus(dir, { debounceMs: 1, threshold: 0.6 })
+  const status = createStatus({ threshold: 0.6 })
   const sessions = new Map([['s1', 'ptc']])
   const dispose = registerRoutes(ctx, { store, status, sessions, warn: () => {}, previewOf: previewOf ?? fakePreview(lastSections, sessionSources, prompt), lastSections, sessionSources, readSources, describeBlocks })
   return { route, dispose, store, status }
@@ -371,6 +371,152 @@ test('原文按会话隔离：别的会话的组装不覆盖本会话', async ()
   const anonymous = response()
   await route.handler(request('/dsh-prompt-swap/section?mode=ptc&name=tools:sdk'), anonymous)
   assert.ok(JSON.parse(anonymous.body).value.blocks.some(item => item.content.includes('别人的原文')), '不带会话时退回预设维度')
+  dispose()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('/missed 返回状态里记录的未命中块详情', async () => {
+  const dir = tempDir('missed-status')
+  const { route, store, status, dispose } = harness(dir)
+  store.savePack('zh-ptc', PACK)
+  store.setActive('zh-ptc')
+  status.recordRun('ptc', 'zh-ptc', {
+    hit: 223,
+    missed: 1,
+    absent: 27,
+    hitChars: 978,
+    declaredChars: 1000,
+    missedBlocks: [{ section: 'tools:sdk', key: 'tool:glob/param:pattern', reason: 'drift', declaredHash: '29f9f01645c59b5d', currentHash: '6e323c05b6b7ad01' }],
+  }, 's1')
+  const res = response()
+  await route.handler(request('/dsh-prompt-swap/missed?session=s1'), res)
+  assert.equal(res.status, 200)
+  const value = JSON.parse(res.body).value
+  assert.equal(value.source, 'status')
+  assert.equal(value.blocks.length, 1)
+  assert.equal(value.blocks[0].section, 'tools:sdk')
+  assert.equal(value.blocks[0].key, 'tool:glob/param:pattern')
+  assert.equal(value.blocks[0].currentHash, '6e323c05b6b7ad01')
+  dispose()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('/missed 在旧状态缺块详情时实时对照预览原文', async () => {
+  const dir = tempDir('missed-live')
+  const source = "interface ToolArgsMap {\n  /** Read a file. */\n  read: {}\n}"
+  const sections = new Map([['tools:sdk', source]])
+  const pack = {
+    schemaVersion: 1,
+    id: 'zh-ptc',
+    presets: ['ptc'],
+    entries: { 'tools:sdk': { strategy: 'replace', blockRule: 'jsdoc', blocks: [{ key: 'tool:read/desc', sourceHash: '0000000000000000', text: '读取。' }] } },
+  }
+  const { route, store, status, dispose } = harness(dir, new Map([['ptc', sections]]))
+  store.savePack('zh-ptc', pack)
+  store.setActive('zh-ptc')
+  status.recordRun('ptc', 'zh-ptc', { hit: 0, missed: 1, absent: 0, hitChars: 0, declaredChars: 100 }, 's1')
+  const res = response()
+  await route.handler(request('/dsh-prompt-swap/missed?session=s1'), res)
+  const value = JSON.parse(res.body).value
+  assert.equal(value.source, 'live')
+  assert.equal(value.blocks.length, 1)
+  assert.equal(value.blocks[0].section, 'tools:sdk')
+  assert.equal(value.blocks[0].key, 'tool:read/desc')
+  assert.equal(value.blocks[0].reason, 'drift')
+  assert.equal(value.blocks[0].declaredHash, '0000000000000000')
+  assert.equal(value.blocks[0].currentHash, describeBlocks(source, 'jsdoc').find(item => item.key === 'tool:read/desc').hash)
+  dispose()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('/missed 实时对照时报告预览空段落', async () => {
+  const dir = tempDir('missed-empty')
+  const sections = new Map([['tools:sdk', '']])
+  const pack = {
+    schemaVersion: 1,
+    id: 'zh-ptc',
+    presets: ['ptc'],
+    entries: { 'tools:sdk': { strategy: 'replace', blockRule: 'jsdoc', blocks: [{ key: 'tool:read/desc', sourceHash: '0000000000000000', text: '读取。' }] } },
+  }
+  const { route, store, status, dispose } = harness(dir, new Map([['ptc', sections]]))
+  store.savePack('zh-ptc', pack)
+  store.setActive('zh-ptc')
+  status.recordRun('ptc', 'zh-ptc', { hit: 0, missed: 1, absent: 0, hitChars: 0, declaredChars: 100 }, 's1')
+  const res = response()
+  await route.handler(request('/dsh-prompt-swap/missed?session=s1'), res)
+  const value = JSON.parse(res.body).value
+  assert.equal(value.source, 'live')
+  assert.deepEqual(value.blocks, [])
+  assert.deepEqual(value.emptySections, ['tools:sdk'])
+  dispose()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('导出在预览段落为空时给出提示，并带上状态里的未命中摘要', async () => {
+  const dir = tempDir('export-empty')
+  const sections = new Map([['tools:sdk', '']])
+  const { route, store, status, dispose } = harness(dir, new Map([['ptc', sections]]))
+  store.savePack('zh-ptc', PACK)
+  status.recordRun('ptc', 'zh-ptc', {
+    hit: 0,
+    missed: 1,
+    absent: 0,
+    hitChars: 0,
+    declaredChars: 100,
+    missedBlocks: [{ section: 'tools:sdk', key: 'tool:read/desc', reason: 'drift', declaredHash: 'abc', currentHash: 'def' }],
+  }, 's1')
+  const res = response()
+  await route.handler(request('/dsh-prompt-swap/export?id=zh-ptc&mode=ptc&session=s1'), res)
+  assert.equal(res.status, 200)
+  assert.ok(res.body.includes('预览组装返回空段落'), res.body)
+  assert.ok(res.body.includes('逐块列出'), res.body)
+  assert.ok(res.body.includes('最近一轮真实统计'), res.body)
+  assert.ok(res.body.includes('tool:read/desc'), res.body)
+  assert.ok(res.body.includes('def'), res.body)
+  dispose()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('/section 标注当前预览预设是否在包生效范围内', async () => {
+  const dir = tempDir('section-applies')
+  const source = "interface ToolArgsMap {\n  /** Read a file. */\n  read: {}\n}"
+  const table = new Map([['tools:sdk', source]])
+  const sections = new Map([['chat', table], ['ptc', table]])
+  const { route, store, dispose } = harness(dir, sections)
+  store.savePack('zh-ptc', PACK)
+  store.setActive('zh-ptc')
+
+  const chat = response()
+  await route.handler(request('/dsh-prompt-swap/section?mode=chat&name=tools%3Asdk'), chat)
+  assert.equal(JSON.parse(chat.body).value.applies, false)
+  const ptc = response()
+  await route.handler(request('/dsh-prompt-swap/section?mode=ptc&name=tools%3Asdk'), ptc)
+  assert.equal(JSON.parse(ptc.body).value.applies, true)
+  dispose()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('对照 Markdown 对未生效预设不报未命中', () => {
+  const source = "interface ToolArgsMap {\n  /** Read a file. */\n  read: {}\n}"
+  const markdown = comparisonMarkdown({ ...PACK, presets: ['ptc'] }, 'chat', new Map([['tools:sdk', source]]))
+  assert.ok(markdown.includes('不对预设'), markdown)
+  assert.ok(markdown.includes('未生效'), markdown)
+  assert.ok(!markdown.includes('未命中'), markdown)
+})
+
+test('导出对未生效预设给出提示而不标未命中', async () => {
+  const dir = tempDir('export-not-applied')
+  const source = "interface ToolArgsMap {\n  /** Read a file. */\n  read: {}\n}"
+  const table = new Map([['tools:sdk', source]])
+  const sections = new Map([['chat', table], ['ptc', table]])
+  const { route, store, dispose } = harness(dir, sections)
+  store.savePack('zh-ptc', PACK)
+  const res = response()
+  await route.handler(request('/dsh-prompt-swap/export?id=zh-ptc&mode=chat'), res)
+  assert.equal(res.status, 200)
+  assert.ok(res.body.includes('不对预设'), res.body)
+  assert.ok(res.body.includes('未生效'), res.body)
+  assert.ok(!res.body.includes('状态：未命中'), res.body)
   dispose()
   rmSync(dir, { recursive: true, force: true })
 })

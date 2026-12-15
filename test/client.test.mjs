@@ -58,8 +58,13 @@ test('客户端 bundle 注册 View、状态点与菜单项，并注入样式', a
   assert.ok(dictionaries['prompt-swap'].zh['ui.variants'], '中文要有变体文案')
   assert.ok(dictionaries['prompt-swap'].zh['ui.chooseFile'], '导入要有文件选择文案')
   assert.ok(dictionaries['prompt-swap'].en['ui.variants'], '英文要有变体文案')
+  assert.ok(dictionaries['prompt-swap'].zh['ui.missBar'], '中文要有未命中定位文案')
+  assert.ok(dictionaries['prompt-swap'].en['ui.missLocateHint'], '英文要有未命中定位文案')
+  assert.ok(dictionaries['prompt-swap'].zh['ui.notEffective'], '中文要有未生效文案')
   assert.equal(styles, 1)
   assert.ok(styleNode !== null && styleNode.textContent.includes('.pswp-variant'), '变体样式应当注入')
+  assert.ok(styleNode !== null && styleNode.textContent.includes('.pswp-misschip'), '未命中跳转样式应当注入')
+  assert.ok(styleNode !== null && styleNode.textContent.includes('.pswp-note'), '未生效提示样式应当注入')
 })
 
 /** 把一层组件调用展开成元素树，用来抓组件里的运行期错误。 */

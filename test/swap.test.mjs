@@ -27,7 +27,12 @@ test('指纹不一致时回退原文并计未命中', () => {
   assert.equal(result.changed, false)
   assert.equal(result.hit, 0)
   assert.equal(result.missed, 1)
-  assert.deepEqual(result.misses, [{ key: 'tool:read/desc', reason: 'drift' }])
+  assert.deepEqual(result.misses, [{
+    key: 'tool:read/desc',
+    reason: 'drift',
+    declaredHash: '0000000000000000',
+    currentHash: blockHash(byKey.get('tool:read/desc')),
+  }])
   assert.equal(result.text, SDK)
 })
 
