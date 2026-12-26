@@ -25,7 +25,7 @@ description: 维护 DSH 系统提示词替换包：查看段落与块指纹、�
   "schemaVersion": 1,
   "id": "zh-ptc",
   "kind": "localize",
-  "dshVersion": "0.3.0-rc.2",
+  "dshVersion": "0.4.0-alpha.2",
   "presets": ["ptc", "standard"],
   "entries": {
     "tools:sdk": {
@@ -51,8 +51,10 @@ description: 维护 DSH 系统提示词替换包：查看段落与块指纹、�
 - `whole`：没有内部结构的段落，整段一块。
 - `intro`：段落里第一个 JSDoc 之前的散段落。
 - `tool:<工具名>/desc`：工具说明。
-- `tool:<工具名>/param:<参数名>`、`tool:<工具名>/output:<字段名>`：工具参数与输出字段的说明。
-- `raw:<序号>`：无法归类的注释块，可能来自插件工具的嵌套字段（例如 `codex_image_generate` 的 schema），不一定在核心包里。
+- `tool:<工具名>/param:<路径>`、`tool:<工具名>/output:<路径>`：工具参数与输出字段的说明。顶层字段用字段名，嵌套字段用 `父字段.子字段`（例如 `tool:ask_user_question/param:questions.options.label`、`tool:timeline_tasks/param:tasks.status`），不随前面的字段插入或删减而位移。
+- `raw:<序号>`：极少数无法识别归属的注释块兜底，不一定在核心包里。
+
+DSH 0.4 的 `tools:sdk` 把工具渲染为 ``Available `run_code` tool `<名>`:`` 加独立签名代码块，工具说明是纯文本、参数和输出字段是 JSDoc；插件同时兼容旧的 `interface ToolArgsMap` / `ToolOutputMap` 格式。
 
 `sourceHash` 直接复制 `hash`（块正文去掉注释符号与行首缩进、首尾空白后的 sha256 十六进制前 16 位）。原文变了指纹就不再匹配，该块自动回退原文。
 
@@ -66,7 +68,7 @@ description: 维护 DSH 系统提示词替换包：查看段落与块指纹、�
 - `merge`：只替换自然语言，保留 `@tag` 行。
 - `append`：保留原注释，在其后追加译文。
 
-只改注释正文，保留 `/** */`、行首 `*`、缩进与代码。译文里不要出现 `{{`，否则整段回退原文。译文为空视为未配置；原文里没有的块（如未开对应能力）视为不适用；这两者都不替换、不计未命中。只有指纹不符、译文超过原文三倍或替换异常才算未命中。
+只改块正文：JSDoc 块保留 `/** */`、行首 `*`、缩进与代码；纯文本块（`intro`、工具说明、`whole`）只替换文字并保留周围换行。译文里不要出现 `{{`，否则整段回退原文。译文为空视为未配置；原文里没有的块（如未开对应能力）视为不适用；这两者都不替换、不计未命中。只有指纹不符、译文超过原文三倍或替换异常才算未命中。
 
 ## 计数口径
 
@@ -104,7 +106,7 @@ description: 维护 DSH 系统提示词替换包：查看段落与块指纹、�
 4. 直接对比当前安装版本的 DSH 源码：
    - 核心工具源码在 `node_modules/@deepseek-ai/dsh-tool-*`（例如 `dsh-tool-fs-search` 中 `glob` 的 `pattern` 参数描述），插件工具在 profile 的插件目录（如 `dsh-codex-subscription`）；
    - 按块键取对应注释正文，计算 sha256 十六进制前 16 位，与包内 `sourceHash` 对比；
-   - 不一致即漂移：把 `sourceHash` 更新为新指纹，并核对译文是否仍覆盖新原文。`raw:<序号>` 可能来自插件工具的嵌套字段，不一定在核心包里。
+   - 不一致即漂移：把 `sourceHash` 更新为新指纹，并核对译文是否仍覆盖新原文。嵌套字段的键是结构路径，不是位置序号。
    - 指纹必须对 `tools:sdk` 里**渲染后的注释正文**计算：SDK 渲染会把描述中的 `*/` 转义成 `*\/`（避免提前闭合 JSDoc），例如 `glob` 的 `**/*.ts` 在块正文里是 `**\/*.ts`；直接对工具原始 `description` 算 hash 会得到错误指纹。译文里出现 `*/` 时也要保留 `*\/` 转义。
 5. 写回 `packs/<id>.json` 后下一轮请求生效；最近一轮统计会在下一轮真实请求后刷新。
 

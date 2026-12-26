@@ -52,7 +52,7 @@ New-Item -ItemType Junction -Path "$env:DSH_PROFILE_DIR\node_modules\dsh-prompt-
   "schemaVersion": 1,
   "id": "zh-ptc",
   "kind": "localize",
-  "dshVersion": "0.3.0-rc.2",
+  "dshVersion": "0.4.0-alpha.2",
   "presets": ["ptc", "standard"],
   "entries": {
     "tools:sdk": {
@@ -88,13 +88,15 @@ New-Item -ItemType Junction -Path "$env:DSH_PROFILE_DIR\node_modules\dsh-prompt-
 | --- | --- |
 | 无内部结构的小段落 | `whole` |
 | 段首散段落 | `intro` |
-| JSDoc 注释 | `tool:<工具名>/desc`、`tool:<工具名>/param:<参数名>` |
-| 工具输出字段的注释 | `tool:<工具名>/output`、`tool:<工具名>/output:<字段名>` |
-| 无法归类的注释块 | `raw:<序号>` |
+| 工具说明（纯文本或 JSDoc） | `tool:<工具名>/desc` |
+| 工具参数与输出字段的注释 | `tool:<工具名>/param:<路径>`、`tool:<工具名>/output:<路径>` |
+| 无法识别归属的注释块 | `raw:<序号>`（兜底） |
+
+DSH 0.4 的 `tools:sdk` 渲染为每个工具一段 ``Available `run_code` tool `<名>`:`` 加独立签名代码块；旧的 `interface ToolArgsMap` / `ToolOutputMap` 格式也仍兼容。顶层字段路径是字段名，嵌套字段用 `父字段.子字段`，例如 `tool:ask_user_question/param:questions.options.label`、`tool:timeline_tasks/param:tasks.status`；路径不随前面插入或删减字段而位移。
 
 块指纹 = 块正文（去掉注释符号与行首缩进、首尾空白）的 sha256 前 16 位。因此缩进或注释排版变化不会让指纹失效，只有文字本身变了才算漂移。
 
-替换只改注释内部的文字，保留 `/** */`、行首 `*` 与缩进；代码、类型声明与签名原样保留。
+替换只改块正文：JSDoc 块保留 `/** */`、行首 `*` 与缩进；纯文本块（`intro`、工具说明、`whole`）只替换对应文字，周围换行保持不变。代码、类型声明与签名原样保留。
 
 ## 策略与回退
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-test('客户端 bundle 注册 View、状态点与菜单项，并注入样式', async () => {
+test('客户端 bundle 注册 View、状态点与插件配置面板，并注入样式', async () => {
   let loaded
   let styles = 0
   let styleNode = null
@@ -48,7 +48,6 @@ test('客户端 bundle 注册 View、状态点与菜单项，并注入样式', a
     'conversation.view',
     'conversation.session.header.utilities',
     'plugins.bundle.config',
-    'conversation.session.header.views.actions',
   ])
   assert.equal(slots[0].options.id, 'prompt-swap-editor')
   assert.equal(slots[1].options.id, 'prompt-swap-status')

@@ -138,3 +138,33 @@ test('覆盖率只统计包里声明且找到的块', () => {
   assert.equal(result.declaredChars, result.hitChars + byKey.get('tool:bash/desc').content.length)
   assert.ok(result.hitChars < result.declaredChars)
 })
+
+test('新 PTC 格式的纯文本工具说明与参数注释一起替换', () => {
+  const text = [
+    '## Preamble',
+    '',
+    'Available `run_code` tool `read`:',
+    '',
+    'Read a file.',
+    '```ts',
+    'tools.read: (args: {',
+    '  /** Path. */',
+    '  path: string;',
+    '}) => Promise<string>',
+    '```',
+  ].join('\n')
+  const blocks = new Map(splitBlocks(text).map(block => [block.key, block]))
+  const entry = {
+    strategy: 'merge',
+    blockRule: 'jsdoc',
+    blocks: [
+      { key: 'tool:read/desc', sourceHash: blockHash(blocks.get('tool:read/desc')), text: '读取文件。' },
+      { key: 'tool:read/param:path', sourceHash: blockHash(blocks.get('tool:read/param:path')), text: '路径。' },
+    ],
+  }
+  const result = swapSection(text, entry)
+  assert.equal(result.hit, 2)
+  assert.equal(result.missed, 0)
+  assert.ok(result.text.includes('Available `run_code` tool `read`:\n\n读取文件。\n```ts'))
+  assert.ok(result.text.includes('/** 路径。 */\n  path: string;'))
+})

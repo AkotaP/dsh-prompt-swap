@@ -79,3 +79,117 @@ test('append 保留原注释并追加译文', () => {
   assert.ok(rendered.startsWith('/** Read a file from disk. */'))
   assert.ok(rendered.includes('\n  /** 读取文件。 */'))
 })
+
+const SDK_NEW = [
+  '## Writing code for run_code',
+  '',
+  'Preamble.',
+  '',
+  'Available `run_code` tool `apply_patch`:',
+  '',
+  'Edit files.',
+  '```ts',
+  'tools.apply_patch: (args: {',
+  '  /** Patch text. */',
+  '  input: string;',
+  '}) => Promise<{',
+  '  /** Changed paths. */',
+  '  affectedPaths: string[];',
+  '}>',
+  '```',
+  '',
+  'Available `run_code` tool `ask_user_question`:',
+  '',
+  'Ask the user.',
+  '```ts',
+  'tools.ask_user_question: (args: {',
+  '  /** Questions. */',
+  '  questions: {',
+  '    /** Stable id. */',
+  '    id: string;',
+  '    /** Options. */',
+  '    options?: {',
+  '      /** Option label. */',
+  '      label: string;',
+  '    }[];',
+  '  }[];',
+  '}) => Promise<{',
+  '  answers: ({',
+  '    id: string;',
+  '  })[];',
+  '}>',
+  '```',
+  '',
+  'Available `run_code` tool `my-mcp.tool`:',
+  '',
+  'Exotic name.',
+  '```ts',
+  'tools["my-mcp.tool"]: (args: Record<string, JsonValue>) => Promise<{',
+  '  /** Count. */',
+  '  count: number;',
+  '}>',
+  '```',
+  '',
+  'Available `run_code` tool `silent`:',
+  '```ts',
+  'tools.silent: (args: {',
+  '  x: string;',
+  '}) => Promise<string>',
+  '```',
+].join('\n')
+
+test('新 PTC 格式按工具归属生成 desc/param/output 块', () => {
+  const blocks = splitBlocks(SDK_NEW)
+  assert.deepEqual(blocks.map(block => block.key), [
+    'intro',
+    'tool:apply_patch/desc',
+    'tool:apply_patch/param:input',
+    'tool:apply_patch/output:affectedPaths',
+    'tool:ask_user_question/desc',
+    'tool:ask_user_question/param:questions',
+    'tool:ask_user_question/param:questions.id',
+    'tool:ask_user_question/param:questions.options',
+    'tool:ask_user_question/param:questions.options.label',
+    'tool:my-mcp.tool/desc',
+    'tool:my-mcp.tool/output:count',
+  ])
+  assert.equal(blocks[0].content, '## Writing code for run_code\n\nPreamble.')
+  assert.equal(blocks[1].kind, 'plain')
+  assert.equal(blocks[1].content, 'Edit files.')
+  assert.equal(blocks[1].indent, '')
+  assert.equal(blocks[2].content, 'Patch text.')
+  assert.equal(blocks[3].content, 'Changed paths.')
+  assert.equal(blocks[6].content, 'Stable id.')
+  assert.equal(blocks[7].content, 'Options.')
+  assert.equal(blocks[8].content, 'Option label.')
+  assert.equal(blocks[9].content, 'Exotic name.')
+})
+
+test('新格式单行 args 签名的输出字段仍归为 output', () => {
+  const text = [
+    '## Preamble',
+    '',
+    'Available `run_code` tool `deps`:',
+    '',
+    'Deps.',
+    '```ts',
+    'tools.deps: (args: Record<string, JsonValue>) => Promise<{',
+    '  /** Node path. */',
+    '  node?: string;',
+    '}>',
+    '```',
+  ].join('\n')
+  assert.deepEqual(splitBlocks(text).map(block => block.key), [
+    'intro',
+    'tool:deps/desc',
+    'tool:deps/output:node',
+  ])
+})
+
+test('新格式普通文本块替换保留前后换行', () => {
+  const blocks = splitBlocks(SDK_NEW)
+  const intro = blocks.find(block => block.key === 'intro')
+  assert.equal(renderBlock(intro, '中文前言。', 'replace'), '中文前言。\n\n')
+  const desc = blocks.find(block => block.key === 'tool:apply_patch/desc')
+  assert.equal(renderBlock(desc, '编辑文件。', 'replace'), '编辑文件。')
+})
