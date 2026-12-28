@@ -123,3 +123,24 @@ test('起效包保存后能从磁盘读回变体', () => {
   assert.deepEqual(block.variants, [{ sourceHash: 'off', text: '计划模式已关闭。' }])
   rmSync(dir, { recursive: true, force: true })
 })
+
+
+test('保存包时保留并校验 match 正则', () => {
+  const ok = normalizePack('zh-ptc', {
+    entries: {
+      'mcp-resource-servers': {
+        strategy: 'replace',
+        blockRule: 'whole',
+        blocks: [{ key: 'whole', sourceHash: '', match: { pattern: '^a(.*)$', flags: 'gs' }, text: '译文 {{1}}' }],
+      },
+      other: { blocks: [{ key: 'whole', sourceHash: 'x', match: 'abc', text: 'y' }] },
+    },
+  })
+  assert.equal(ok.error, undefined)
+  assert.deepEqual(ok.pack.entries['mcp-resource-servers'].blocks[0].match, { pattern: '^a(.*)$', flags: 's' })
+  assert.deepEqual(ok.pack.entries.other.blocks[0].match, { pattern: 'abc' })
+  const bad = normalizePack('zh-ptc', { entries: { s: { blocks: [{ key: 'whole', sourceHash: '', match: { pattern: '(' }, text: 'y' }] } } })
+  assert.ok(bad.error && bad.error.includes('正则无效'))
+  const empty = normalizePack('zh-ptc', { entries: { s: { blocks: [{ key: 'whole', sourceHash: '', match: { pattern: '' }, text: 'y' }] } } })
+  assert.ok(empty.error)
+})

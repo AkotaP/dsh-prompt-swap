@@ -520,3 +520,55 @@ test('导出对未生效预设给出提示而不标未命中', async () => {
   dispose()
   rmSync(dir, { recursive: true, force: true })
 })
+
+
+test('块详情按正则整段匹配判定命中并渲染模板', async () => {
+  const dir = tempDir('pattern-hit')
+  const source = '## MCP resource servers\n\nUse list_mcp_resources, list_mcp_resource_templates, or read_mcp_resource with one of these names as the server argument: ["unityMCP"].'
+  const sections = new Map([['mcp-resource-servers', source]])
+  const { route, store, dispose } = harness(dir, new Map([['ptc', sections]]))
+  store.savePack('zh-ptc', {
+    schemaVersion: 1,
+    id: 'zh-ptc',
+    presets: ['ptc'],
+    entries: {
+      'mcp-resource-servers': {
+        strategy: 'replace',
+        blockRule: 'whole',
+        blocks: [{
+          key: 'whole',
+          sourceHash: '0000000000000000',
+          match: { pattern: '^## MCP resource servers\\n\\nUse list_mcp_resources, list_mcp_resource_templates, or read_mcp_resource with one of these names as the server argument: (\\[.*\\])\\.$' },
+          text: '## MCP 资源服务器\n\n使用 list_mcp_resources、list_mcp_resource_templates 或 read_mcp_resource，并将下列名称之一作为 server 参数：{{1}}。',
+        }],
+      },
+    },
+  })
+  store.setActive('zh-ptc')
+  const res = response()
+  await route.handler(request('/dsh-prompt-swap/section?mode=ptc&name=mcp-resource-servers'), res)
+  const value = JSON.parse(res.body).value
+  const block = value.blocks.find(item => item.key === 'whole')
+  assert.equal(block.hit, true)
+  assert.equal(block.matchedBy, 'pattern')
+  assert.ok(block.text.includes('server 参数：["unityMCP"]。'), block.text)
+  dispose()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('对照 Markdown 标注正则命中与实际译文', () => {
+  const pack = {
+    id: 'zh-ptc',
+    entries: {
+      x: {
+        strategy: 'replace',
+        blockRule: 'whole',
+        blocks: [{ key: 'whole', sourceHash: '0000000000000000', match: { pattern: '(?<word>[a-z]+)-(?<num>\\d+)' }, text: '{{word}}→{{num}}' }],
+      },
+    },
+  }
+  const markdown = comparisonMarkdown(pack, 'ptc', new Map([['x', 'abc-123']]))
+  assert.ok(markdown.includes('命中（正则）'), markdown)
+  assert.ok(markdown.includes('实际生效：abc→123'), markdown)
+  assert.ok(markdown.includes('正则匹配：'), markdown)
+})

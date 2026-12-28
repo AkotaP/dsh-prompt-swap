@@ -44,6 +44,21 @@ description: 维护 DSH 系统提示词替换包：查看段落与块指纹、�
 
 同一段落有多种固定原文时（如 `plan:status` 开/关文案），给块加 `variants: [{ sourceHash, text }]`；面板里可以展开变体区直接增删改，不必手写 JSON。
 
+原文会随环境变化时（如 `mcp-resource-servers` 的服务器名列表），不要穷举变体：给块加 `match` 正则，译文里用占位符引用捕获组，一条规则覆盖所有组合：
+
+```json
+{
+  "key": "whole",
+  "match": { "pattern": "^## MCP resource servers\\n\\nUse list_mcp_resources, list_mcp_resource_templates, or read_mcp_resource with one of these names as the server argument: (\\[.*\\])\\.$", "flags": "s" },
+  "text": "## MCP 资源服务器\\n\\n使用 list_mcp_resources、list_mcp_resource_templates 或 read_mcp_resource，并将下列名称之一作为 server 参数：{{1}}。"
+}
+```
+
+- `match` 接受 `{ pattern, flags }` 或纯字符串；flags 里的 `g`/`y` 会被忽略。
+- 正则必须**整段匹配**块正文，不匹配仍按 `drift` 回退原文；宿主改了模板文字时也会失效。
+- 译文模板：`{{0}}` 是整块原文，`{{1}}`/`{{2}}`… 是数字捕获组，`{{name}}` 是命名捕获组；只有正则命中时才渲染，主指纹/变体命中时译文按字面使用。数字组越界记未命中（`template`）；未匹配到的命名占位符原样保留（可能是宿主插值变量）。
+- 命中优先级：主指纹 → `variants` → `match`。面板里块的「正则匹配」按钮可以编辑表达式与 flags。
+
 ## 块键与指纹
 
 块级详情从 `GET /dsh-prompt-swap/section?session=<id>&mode=<预设>&name=<段落>` 的 `blocks[]` 读取，每项含 `{ key, hash, length, preview, hit, sourceHash, ... }`；或读 `/export` 的逐块对照。状态只在内存中，不保存段落或块清单。
@@ -68,12 +83,12 @@ DSH 0.4 的 `tools:sdk` 把工具渲染为 ``Available `run_code` tool `<名>`:`
 - `merge`：只替换自然语言，保留 `@tag` 行。
 - `append`：保留原注释，在其后追加译文。
 
-只改块正文：JSDoc 块保留 `/** */`、行首 `*`、缩进与代码；纯文本块（`intro`、工具说明、`whole`）只替换文字并保留周围换行。译文里不要出现 `{{`，否则整段回退原文。译文为空视为未配置；原文里没有的块（如未开对应能力）视为不适用；这两者都不替换、不计未命中。只有指纹不符、译文超过原文三倍或替换异常才算未命中。
+只改块正文：JSDoc 块保留 `/** */`、行首 `*`、缩进与代码；纯文本块（`intro`、工具说明、`whole`）只替换文字并保留周围换行。译文里不要留下未渲染的 `{{`，否则整段回退原文；`match` 的 `{{...}}` 占位符会在正则命中时先渲染。译文为空视为未配置；原文里没有的块（如未开对应能力）视为不适用；这两者都不替换、不计未命中。只有指纹与变体不符且正则未匹配或模板出错、译文超过原文三倍或替换异常才算未命中。
 
 ## 计数口径
 
-- `hit`：主指纹或变体指纹命中、且实际替换的块。
-- `missed`：主指纹与全部变体都不匹配（`drift`）、译文超过原文三倍（`too-long`）、或整段替换异常（`error`）。`missedBlocks` 记录这些块的 `section / key / reason / declaredHash / currentHash`。
+- `hit`：主指纹、变体指纹或 `match` 正则命中、且实际替换的块。
+- `missed`：主指纹与全部变体都不匹配且没有可用的 `match` 正则命中（`drift`）、模板占位符越界（`template`）、正则无效（`invalid-match`）、译文超过原文三倍（`too-long`）、或整段替换异常（`error`）。`missedBlocks` 记录这些块的 `section / key / reason / declaredHash / currentHash`。
 - `absent`：不算未命中，不拉低覆盖率。包含两类：
   - 空段落里包声明的块（如 `plan:policy`、`plan:status`、`team:policy`、`mcp-resource-servers` 在当前会话为空）；
   - 当前会话原文里没有出现的块（如团队关闭时包内声明的 23 个 `team_task_*` 块）。
